@@ -51,8 +51,12 @@ CREATE TABLE executions (
   input TEXT NOT NULL,
   output TEXT,
   status execution_status DEFAULT 'pending',
+  tokens_used INTEGER DEFAULT 0,
+  cost DECIMAL(10, 6) DEFAULT 0,
+  duration_ms INTEGER DEFAULT 0,
   steps JSONB[] DEFAULT '{}',
   reflection_log JSONB,
+  metadata JSONB DEFAULT '{}',
   metrics JSONB,
   feedback INTEGER CHECK (feedback >= 1 AND feedback <= 5),
   created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -63,14 +67,17 @@ CREATE TABLE executions (
 CREATE TABLE tools (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES profiles(id) ON DELETE CASCADE,
+  tool_id TEXT,
   name TEXT NOT NULL,
   description TEXT NOT NULL,
   type tool_type NOT NULL,
   config JSONB NOT NULL DEFAULT '{}',
+  enabled BOOLEAN DEFAULT TRUE,
   endpoint TEXT,
   is_public BOOLEAN DEFAULT FALSE,
   created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW()
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE(user_id, tool_id)
 );
 
 -- Create usage stats table

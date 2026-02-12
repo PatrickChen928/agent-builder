@@ -56,10 +56,44 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // Fetch user's API keys from profile
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("settings")
+      .eq("id", user.id)
+      .single();
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const userSettings = (profile?.settings as any) || {};
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const modelConfig = agent.model_config as any;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const reflectionConfig = agent.reflection_config as any;
+
+    // Determine which API key to use based on provider
+    const provider = modelConfig?.provider || "openai";
+    let apiKey = modelConfig?.apiKey;
+
+    if (!apiKey) {
+      if (provider === "openai") {
+        apiKey = userSettings.openai_key || process.env.OPENAI_API_KEY;
+      } else if (provider === "anthropic") {
+        apiKey = userSettings.anthropic_key || process.env.ANTHROPIC_API_KEY;
+      }
+    }
+
+    if (!apiKey && provider !== "ollama") {
+      return new Response(
+        JSON.stringify({
+          error: `No API key configured for ${provider}. Please add your API key in Settings.`,
+        }),
+        {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+    }
 
     const engine = getExecutionEngine();
 
@@ -78,10 +112,10 @@ export async function POST(request: NextRequest) {
             userId: user.id,
             systemPrompt: agent.system_prompt || "You are a helpful assistant.",
             modelConfig: {
-              provider: modelConfig?.provider || "openai",
+              provider,
               model: modelConfig?.model || "gpt-4o-mini",
-              apiKey: modelConfig?.apiKey,
-              baseUrl: modelConfig?.baseUrl,
+              apiKey,
+              baseUrl: modelConfig?.baseUrl || (provider === "ollama" ? userSettings.ollama_url : undefined),
               temperature: modelConfig?.temperature ?? 0.7,
               maxTokens: modelConfig?.maxTokens ?? 2048,
             },

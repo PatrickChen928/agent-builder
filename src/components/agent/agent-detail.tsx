@@ -45,6 +45,7 @@ export function AgentDetail({ agent }: AgentDetailProps) {
 
     // Create abort controller for cancellation
     abortControllerRef.current = new AbortController();
+    const startTime = Date.now();
 
     try {
       const response = await fetch("/api/chat", {
@@ -95,6 +96,8 @@ export function AgentDetail({ agent }: AgentDetailProps) {
         }
       }
 
+      const durationMs = Date.now() - startTime;
+
       // Add the complete assistant message
       setMessages((prev) => [
         ...prev,
@@ -104,19 +107,50 @@ export function AgentDetail({ agent }: AgentDetailProps) {
           reflection: reflectionConfig?.enabled ? { score: 8, issues: [] } : undefined,
         },
       ]);
+
+      // Save execution record
+      fetch("/api/executions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agentId: agent.id,
+          input: userMessage,
+          output: fullContent,
+          status: "completed",
+          tokensUsed: Math.ceil(fullContent.length / 4), // Rough estimate
+          cost: 0, // Will be calculated server-side in the future
+          durationMs,
+        }),
+      }).catch(console.error);
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
         // Request was cancelled
         return;
       }
       console.error("Chat error:", error);
+      const errorMessage = error instanceof Error ? error.message : "Failed to get response";
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
-          content: `Error: ${error instanceof Error ? error.message : "Failed to get response"}`,
+          content: `Error: ${errorMessage}`,
         },
       ]);
+
+      // Save failed execution record
+      fetch("/api/executions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agentId: agent.id,
+          input: userMessage,
+          output: errorMessage,
+          status: "failed",
+          tokensUsed: 0,
+          cost: 0,
+          durationMs: Date.now() - startTime,
+        }),
+      }).catch(console.error);
     } finally {
       setIsLoading(false);
       setStreamingContent("");
